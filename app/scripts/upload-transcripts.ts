@@ -17,14 +17,23 @@
  * - Overlap: 200 characters (captures pronoun antecedents in conversational speech)
  *
  * WORKFLOW:
+ * 0. Stop if the collection already holds points (see DUPLICATE GUARD below)
  * 1. Read all transcript JSON files from data/transcripts/{channel}/
  * 2. Chunk each transcript using chunkText(text, 1000, 200, videoUrl)
  * 3. Generate embeddings in batches of 100 (OpenAI efficiency)
  * 4. Upload to Qdrant with full metadata
  *
+ * BEFORE THE FIRST RUN:
+ * The collection must exist: yarn setup:collection
+ *
+ * API KEY:
+ * Uploading is a write. The key in .env and in Vercel is read-only, so supply a
+ * write-capable key for this run only (see .env.example):
+ *   QDRANT_API_KEY=<write-capable key> yarn upload:transcripts
+ *
  * USAGE:
  * Run: yarn upload:transcripts
- * Or: npx tsx app/scripts/upload-transcripts.ts
+ * Add to a collection that already holds points: yarn upload:transcripts --append
  */
 
 import dotenv from "dotenv";
@@ -38,7 +47,11 @@ import {
   type YouTubeTranscript,
 } from "../libs/chunking";
 import { openaiClient } from "../libs/openai/openai";
-import { upsertTranscriptChunks } from "../libs/qdrant";
+import {
+  TRANSCRIPTS_COLLECTION,
+  countTranscriptPoints,
+  upsertTranscriptChunks,
+} from "../libs/qdrant";
 
 const TRANSCRIPTS_DIR = path.join(
   process.cwd(),
@@ -48,6 +61,55 @@ const TRANSCRIPTS_DIR = path.join(
 // Batch size for embedding requests (OpenAI's text-embedding-3-small has 8192 token limit)
 // With 1000 char chunks (~250 tokens each), we can fit about 30 chunks per batch (7500 tokens)
 const EMBEDDING_BATCH_SIZE = 30;
+
+// Passing this flag allows an upload into a collection that already holds points
+const APPEND_FLAG = "--append";
+
+/**
+ * DUPLICATE GUARD
+ *
+ * Every chunk is stored under a new random ID (see upsertTranscriptChunks), so
+ * Qdrant cannot tell that a chunk is already there. Running this script against
+ * a collection that is already filled would store every chunk a second time, and
+ * searches would then return the same excerpt twice.
+ *
+ * The script therefore stops when the collection already holds points, unless
+ * `--append` says that adding to them is intended. The check only reads, and it
+ * runs before any embedding is paid for.
+ */
+async function stopIfUploadWouldDuplicate(): Promise<void> {
+  const append = process.argv.includes(APPEND_FLAG);
+  const existingPoints = await countTranscriptPoints();
+
+  if (existingPoints === null) {
+    console.error(
+      `❌ The "${TRANSCRIPTS_COLLECTION}" collection does not exist yet. Nothing was uploaded.\n\n` +
+        "   Create it first: yarn setup:collection\n",
+    );
+    process.exit(1);
+  }
+
+  if (existingPoints === 0) return;
+
+  const stored = existingPoints.toLocaleString("en-US");
+
+  if (!append) {
+    console.error(
+      `❌ The "${TRANSCRIPTS_COLLECTION}" collection already holds ${stored} points. Nothing was uploaded.\n\n` +
+        "   Every upload stores each chunk under a new random ID, so uploading again\n" +
+        "   would add every chunk a second time instead of replacing it.\n\n" +
+        "   - Rebuilding the data? The collection has to be empty first. Delete it in the\n" +
+        "     Qdrant Cloud dashboard, run `yarn setup:collection`, then run this again.\n" +
+        `   - Adding to what is there on purpose? Run: yarn upload:transcripts ${APPEND_FLAG}\n`,
+    );
+    process.exit(1);
+  }
+
+  console.warn(
+    `⚠️  ${APPEND_FLAG}: adding to the ${stored} points already in "${TRANSCRIPTS_COLLECTION}".\n` +
+      "   Transcripts that were uploaded before will be stored twice.\n",
+  );
+}
 
 /**
  * Reads all transcript JSON files from the transcripts directory.
@@ -116,6 +178,9 @@ async function main() {
   console.log("─".repeat(60) + "\n");
 
   try {
+    // STEP 0: Stop here if this run would duplicate what is already stored
+    await stopIfUploadWouldDuplicate();
+
     // STEP 1: Read all transcripts
     const transcripts = readAllTranscripts();
 
