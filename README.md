@@ -149,6 +149,27 @@ The `channelName` field is stored as a keyword-indexed payload in Qdrant, enabli
 
 **Stats**: ~15,600 chunks from ~484 transcripts across 18 channels.
 
+### Rebuilding the Vector Data
+
+The vectors live on a free-tier Qdrant Cloud cluster, which is suspended after a week without requests and deleted three weeks later. If the data is lost, rebuild it from the transcript files in `app/scripts/data/transcripts/` with two scripts, in this order:
+
+1. `yarn setup:collection` creates the `transcripts` collection (512 dimensions, cosine distance) and the keyword index on `channelName`. Whatever already exists is skipped.
+2. `yarn upload:transcripts` chunks, embeds and uploads every transcript.
+
+Both write to Qdrant, and the key in `.env` and in Vercel is read-only. Create a write-capable key in the Qdrant Cloud dashboard and pass it to these two runs only:
+
+```bash
+read -rs QDRANT_WRITE_KEY   # paste the write-capable key, then press Enter
+QDRANT_API_KEY="$QDRANT_WRITE_KEY" yarn setup:collection
+QDRANT_API_KEY="$QDRANT_WRITE_KEY" yarn upload:transcripts
+unset QDRANT_WRITE_KEY
+```
+
+- The Qdrant client is pinned to 1.16.2 to match the cluster (Qdrant 1.16.3); the two are only supported within one minor version of each other. A new cluster may run a newer Qdrant version. If the client then logs `Client version … is incompatible with server version …`, upgrade `@qdrant/js-client-rest` to match before uploading. From 1.19 on the client replaces `search()` with `query()`, which `app/agents/rag.ts` would have to follow.
+- `yarn upload:transcripts` stops if the collection already holds points. Each upload stores every chunk under a new random ID, so a second run would duplicate all of them. Pass `--append` only when adding to the existing points is intended.
+- A new cluster has a new URL and new keys: set `QDRANT_URL` and a read-only `QDRANT_API_KEY` in `.env` and in Vercel, then redeploy.
+- The transcript files are not in git (`app/scripts/data/` is ignored), so keep a copy of that folder. Without it the transcripts have to be fetched again with `yarn fetch:transcripts`.
+
 ---
 
 ## Guardrails
@@ -193,10 +214,8 @@ board-of-directors-rag/
 │   ├── api/                        # Next.js API routes (the backend)
 │   │   ├── select-agent/
 │   │   │   └── route.ts            # POST — LLM router that picks the best mentor + refines query
-│   │   ├── chat/
-│   │   │   └── route.ts            # POST — Executes RAG pipeline and streams the response
-│   │   └── rag-test/
-│   │       └── route.ts            # POST — Debug endpoint for testing RAG without the full flow
+│   │   └── chat/
+│   │       └── route.ts            # POST — Executes RAG pipeline and streams the response
 │   │
 │   ├── agents/                     # Agent logic (the brains)
 │   │   ├── rag.ts                  # RAG agent — embedding, search, rerank, generate
@@ -220,6 +239,7 @@ board-of-directors-rag/
 │   │
 │   ├── scripts/                    # Data ingestion and processing scripts
 │   │   ├── fetch_youtube_transcripts.py  # Python script to fetch transcripts from YouTube
+│   │   ├── setup-collection.ts           # Create the Qdrant collection + channelName index (skips what exists)
 │   │   ├── upload-transcripts.ts         # Chunk + embed + upsert transcripts to Qdrant
 │   │   └── data/
 │   │       ├── channels.json             # ⚠️ .gitignored — Channel list with URLs and names
@@ -303,9 +323,14 @@ pip install -r requirements.txt
 # Fetch transcripts from YouTube (30 videos per channel by default)
 python app/scripts/fetch_youtube_transcripts.py
 
+# Create the Qdrant collection and its channelName index (skips what already exists)
+yarn setup:collection
+
 # Chunk, embed, and upload to Qdrant (~5 min, ~15K chunks)
-yarn tsx app/scripts/upload-transcripts.ts
+yarn upload:transcripts
 ```
+
+Both Qdrant commands need an API key that can write. If the key in your `.env` is read-only, see [Rebuilding the Vector Data](#rebuilding-the-vector-data).
 
 ### 5. Run the Dev Server
 
