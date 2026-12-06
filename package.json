@@ -11,7 +11,8 @@
     "test:chunking": "jest chunking",
     "test:selector": "jest selector",
     "fetch:transcripts": "python app/scripts/fetch_youtube_transcripts.py",
-    "upload:transcripts": "npx tsx app/scripts/upload-transcripts.ts",
+    "setup:collection": "tsx app/scripts/setup-collection.ts",
+    "upload:transcripts": "tsx app/scripts/upload-transcripts.ts",
     "prepare": "husky"
   },
   "lint-staged": {
@@ -23,7 +24,7 @@
     "@ai-sdk/openai": "^2.0.19",
     "@ai-sdk/react": "^2.0.22",
     "@pinecone-database/pinecone": "6.1.0",
-    "@qdrant/js-client-rest": "^1.16.2",
+    "@qdrant/js-client-rest": "1.16.2",
     "@tailwindcss/postcss": "^4.1.18",
     "@types/cheerio": "1.0.0",
     "@types/node-fetch": "3.0.2",
@@ -39,7 +40,7 @@
     "husky": "^9.1.7",
     "js-tiktoken": "^1.0.19",
     "lucide-react": "^0.514.0",
-    "next": "15.1.11",
+    "next": "15.5.29",
     "node-fetch": "^3.3.2",
     "openai": "5.15.0",
     "react": "^19.2.3",
@@ -57,7 +58,7 @@
     "@types/uuid": "^11.0.0",
     "autoprefixer": "^10.4.21",
     "eslint": "^9",
-    "eslint-config-next": "15.1.6",
+    "eslint-config-next": "15.5.29",
     "jest": "30.0.0",
     "jest-environment-jsdom": "30.0.0",
     "lint-staged": "^16.0.0",
@@ -65,7 +66,11 @@
     "tailwindcss": "^4.1.10",
     "ts-jest": "^29.1.2",
     "ts-node": "^10.9.2",
+    "tsx": "4.23.15",
     "typescript": "^5.8.3"
+  },
+  "resolutions": {
+    "@qdrant/js-client-rest/undici": "7.30.5"
   },
   "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
 }
