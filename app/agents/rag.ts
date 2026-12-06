@@ -2,7 +2,7 @@ import { AgentRequest, AgentResponse } from "./types";
 import { openaiClient } from "@/app/libs/openai/openai";
 import { openai } from "@ai-sdk/openai";
 import { streamText } from "ai";
-import { qdrantClient } from "../libs/qdrant";
+import { qdrantClient, describeQdrantError } from "../libs/qdrant";
 import { cohereClient } from "../libs/cohere";
 import { mentorConfigs } from "@/app/mentors/config";
 import {
@@ -72,12 +72,16 @@ export async function ragAgent(request: AgentRequest): Promise<AgentResponse> {
       },
     });
   } catch (error: unknown) {
-    console.error("Qdrant search error:", JSON.stringify(error, null, 2));
-    throw error;
+    // The raw client error carries the cluster URL, response headers and the
+    // response body. Log a short summary and pass on an error that holds no
+    // more than that, so the route's own error log stays short as well.
+    const summary = `Qdrant search failed: ${describeQdrantError(error)}`;
+    console.error(summary);
+    throw new Error(summary);
   }
 
   console.log(`Searching ${mentorId}'s transcripts...`);
-  console.log("transcripts", JSON.stringify(transcripts, null, 2));
+  console.log(`Qdrant returned ${transcripts.length} transcript chunks`);
 
   /**
    * GUARDRAIL LAYER 2: Similarity Score Threshold
@@ -121,7 +125,9 @@ export async function ragAgent(request: AgentRequest): Promise<AgentResponse> {
     returnDocuments: true,
   });
 
-  console.log("rerankedDocuments", JSON.stringify(rerankedDocuments, null, 2));
+  console.log(
+    `Cohere rerank kept ${rerankedDocuments.results.length} of ${relevantTranscripts.length} chunks`,
+  );
 
   // Build context with video titles (all from same mentor now)
   const context = rerankedDocuments.results
