@@ -17,8 +17,11 @@ yarn test -- path/to/file.test.ts  # Single test file
 Data pipeline (requires Python + env vars configured):
 ```bash
 yarn fetch:transcripts     # Fetch YouTube transcripts (Python)
-yarn upload:transcripts    # Chunk, embed, upsert to Qdrant (TypeScript)
+yarn setup:collection      # Create the Qdrant collection + channelName index (skips what exists)
+yarn upload:transcripts    # Chunk, embed, upsert to Qdrant (TypeScript); stops if the collection has points unless --append
 ```
+
+The Qdrant key in `.env` and Vercel is read-only. `setup:collection` and `upload:transcripts` write, so they need a write-capable key supplied for that run only (see `.env.example`).
 
 ## Architecture
 
@@ -32,7 +35,7 @@ Multi-agent RAG system ("Board of Directors") where users chat with 18 YouTube m
 - `app/agents/` — Agent types, registry, RAG implementation, guardrails (two-layer: LLM classifier + similarity threshold)
 - `app/mentors/config.ts` — 18 mentor profiles with expertise areas and personality descriptions
 - `app/libs/` — Third-party integrations: OpenAI (via Helicone proxy), Qdrant, Cohere, chunking
-- `app/api/` — Next.js App Router API routes (`select-agent`, `chat`, `rag-test`)
+- `app/api/` — Next.js App Router API routes (`select-agent`, `chat`)
 - `app/scripts/` — Data pipeline: YouTube transcript fetching and Qdrant upload
 
 ### Agent system
@@ -55,3 +58,4 @@ All OpenAI calls are proxied through Helicone (`app/libs/openai/openai.ts`) for 
 - Path alias: `@/*` maps to the project root.
 - When adding a new agent: extend `AgentType` in `types.ts`, register in `registry.ts`, add mentor config if needed.
 - Middleware (`middleware.ts`) implements HTTP Basic Auth via `APP_PASSWORD` env var.
+- `@qdrant/js-client-rest` is pinned to 1.16.2 to match the cluster (Qdrant 1.16.3); client and server must stay within one minor version. `resolutions` in `package.json` moves the client's `undici` from 6.x to 7.30.5, because an undici 6 dispatcher is rejected by Node 26's fetch and an undici 8 one by Node 22's. Client 1.19+ ships undici 7 itself but drops `search()` for `query()`: when the cluster is upgraded, upgrade the client, move `app/agents/rag.ts` to `query()`, and delete the resolution.
